@@ -303,6 +303,7 @@ label.check input{width:18px;height:18px;accent-color:var(--brass)}
     </section>
     <div class="toolbar">
       <input type="search" id="gq" placeholder="Rechercher marque, modèle, n° de série…" aria-label="Rechercher dans le matériel">
+      <select id="gWhereF" aria-label="Filtrer par rangement"><option value="">Tous les rangements</option></select>
       <button type="button" class="primary" id="btnNewGear">Nouvel équipement</button>
       <button type="button" class="ghost" id="btnExportGear">Exporter CSV</button>
     </div>
@@ -427,6 +428,8 @@ label.check input{width:18px;height:18px;accent-color:var(--brass)}
       <label><span>Prix d'achat <span class="hint gPer">(€)</span></span><input id="gPrice" type="number" min="0" step="0.01" inputmode="decimal"></label>
       <label><span>Valeur actuelle <span class="hint gPer">(€)</span></span><input id="gValue" type="number" min="0" step="0.01" inputmode="decimal" placeholder="= prix d'achat"></label>
     </div>
+    <label><span>Rangement <span class="hint">(où se trouve-t-il ?)</span></span><input id="gWhere" list="whereList" placeholder="Coffre-fort, armoire, sac concours…" autocomplete="off"></label>
+    <datalist id="whereList"></datalist>
     <label><span>État</span><select id="gState"><option value="service">En service</option><option value="reparation">En réparation</option><option value="prete">Prêté</option><option value="vendu">Vendu / plus en ma possession</option></select></label>
     <div style="display:flex;flex-direction:column;gap:6px">
       <span style="font-size:.85rem;font-weight:600;color:var(--muted)">Photos</span>
@@ -1545,6 +1548,8 @@ const gearLabel = (g) => [g.marque, g.modele].filter(Boolean).join(" ") || GEAR[
 const calNorm = (c) => String(c || "").toLowerCase().replace(/[\s.]/g, "").replace("×", "x");
 const gearQty = (g) => GEAR[g.type]?.qty ? (Number.isFinite(g.qty) ? g.qty : 1) : 1;
 const gearVal = (g) => (g.valeur || g.prix || 0) * gearQty(g);
+const WHERE_DEF = ["Coffre-fort", "Armoire", "Sac concours", "Mallette", "Toujours avec moi", "Au club", "Chez l'armurier"];
+function gearPlaces(){ const set = new Set(WHERE_DEF); for (const g of Object.values(state.gear)) if (g.rangement) set.add(g.rangement); return [...set].sort((a, b) => a.localeCompare(b, "fr")); }
 function authDays(g){ if (!g.autoFin) return null; return Math.round((new Date(g.autoFin + "T00:00:00") - new Date(today() + "T00:00:00")) / 864e5); }
 function ammoFor(cal){
   const sm = stockMap(), k = calNorm(cal); let q = 0, b = 0;
@@ -1564,7 +1569,7 @@ async function setGearQty(id, d){
 }
 function gearRow(id, g){
   const kids = [el("div", {class:"gname"}, el("strong", {text: gearLabel(g)}),
-    el("span", {class:"sub", text: [g.sousType, g.serie ? "n° " + g.serie : "", g.etat && g.etat !== "service" ? GSTATE[g.etat] : ""].filter(Boolean).join(" · ")}))];
+    el("span", {class:"sub", text: [g.sousType, g.serie ? "n° " + g.serie : "", g.rangement ? "rangé : " + g.rangement : "", g.etat && g.etat !== "service" ? GSTATE[g.etat] : ""].filter(Boolean).join(" · ")}))];
   const row = el("div", {class:"grow"}, gearThumb(g), ...kids);
   if (GEAR[g.type]?.qty){ const q = gearQty(g);
     row.append(el("span", {class:"stepper" + (q ? "" : " zero")},
@@ -1594,7 +1599,11 @@ function renderGear(){
     return;
   }
   const q = $("#gq").value.trim().toLowerCase();
-  const match = (g) => !q || [g.marque, g.modele, g.serie, g.calibre, g.sousType, g.notes, g.autoNo].join(" ").toLowerCase().includes(q);
+  const wf = $("#gWhereF"), wv = wf.value;
+  wf.replaceChildren(el("option", {value:"", text:"Tous les rangements"}), ...[...new Set(all.map(([, g]) => g.rangement).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")).map(x => el("option", {value:x, text:x})));
+  wf.value = [...wf.options].some(o => o.value === wv) ? wv : "";
+  const wsel = wf.value;
+  const match = (g) => (!wsel || g.rangement === wsel) && (!q || [g.marque, g.modele, g.serie, g.calibre, g.sousType, g.notes, g.autoNo, g.rangement].join(" ").toLowerCase().includes(q));
   const sortG = (a, b) => (a[1].etat === "vendu") - (b[1].etat === "vendu") || gearLabel(a[1]).localeCompare(gearLabel(b[1]), "fr", {numeric:true});
   // authorisation reminder
   const soon = all.filter(([, g]) => g.type === "arme" && g.etat !== "vendu" && authDays(g) != null && authDays(g) <= 90).sort((a, b) => authDays(a[1]) - authDays(b[1]));
@@ -1611,6 +1620,7 @@ function renderGear(){
     if (!match(g) && !kids.some(([, x]) => match(x))) continue;
     const ammo = ammoFor(g.calibre), d = authDays(g);
     const lines = [];
+    if (g.rangement) lines.push(el("span", null, "Rangement ", el("b", {text:g.rangement})));
     if (g.serie) lines.push(el("span", null, "N° de série ", el("b", {text:g.serie})));
     if (g.calibre) lines.push(el("span", null, "Munitions ", el("b", {text: ammo && ammo.q ? `${ammo.b.toLocaleString("fr-LU", {maximumFractionDigits:1})} ${plural(ammo.b, "boîte", "boîtes")} · ${fmt.format(ammo.q)} cart.` : "aucune en stock"})));
     if (g.autoFin) lines.push(el("span", null, "Autorisation ", el("b", {text: (g.autoNo ? "n° " + g.autoNo + " · " : "") + "jusqu'au " + fmtDate(g.autoFin)})));
@@ -1638,7 +1648,7 @@ function renderGear(){
   }
   if (!body.querySelector(".gcard") && !soon.length) body.append(el("p", {class:"muted", text:"Aucun matériel ne correspond à cette recherche."}));
 }
-$("#gq").addEventListener("input", renderGear);
+$("#gq").addEventListener("input", renderGear); $("#gWhereF").addEventListener("change", renderGear);
 $("#btnNewGear").addEventListener("click", () => openGear(null, {type:"arme"}));
 
 // gear dialog
@@ -1680,6 +1690,8 @@ function openGear(id, preset){
   $("#gQty").value = id ? gearQty(g) : 1; $("#gAuthNo").value = g.autoNo || ""; $("#gAuthEnd").value = g.autoFin || "";
   $("#gDate").value = g.dateAchat || ""; $("#gPlace").value = g.lieuAchat || ""; $("#gPrice").value = g.prix || ""; $("#gValue").value = g.valeur || "";
   $("#gState").value = g.etat || "service"; $("#gNotes").value = g.notes || "";
+  $("#gWhere").value = g.rangement || (id ? "" : (preset && preset.armeId && state.gear[preset.armeId] ? state.gear[preset.armeId].rangement || "" : ""));
+  $("#whereList").replaceChildren(...gearPlaces().map(x => el("option", {value:x})));
   $("#gDelete").hidden = !id; armDelete($("#gDelete"), false);
   gph.uploaded = []; gph.saved = false;
   for (const k of GSLOTS){ gph.orig[k] = g[GFIELD[k]] || null; gph.now[k] = gph.orig[k]; setGearPreview(k, gph.now[k]); }
@@ -1709,7 +1721,7 @@ $("#formGear").addEventListener("submit", async (e) => {
   const t = gType(); if (!GEAR[t]) return;
   const brand = $("#gBrand").value.trim(); if (!brand) return;
   const data = { type:t, sousType:$("#gSub").value, marque:brand, modele:$("#gModel").value.trim(), serie:$("#gSerial").value.trim(),
-    etat:$("#gState").value, dateAchat:$("#gDate").value, lieuAchat:$("#gPlace").value.trim(), prix:num($("#gPrice").value), valeur:num($("#gValue").value), notes:$("#gNotes").value.trim() };
+    etat:$("#gState").value, dateAchat:$("#gDate").value, lieuAchat:$("#gPlace").value.trim(), rangement:$("#gWhere").value.trim(), prix:num($("#gPrice").value), valeur:num($("#gValue").value), notes:$("#gNotes").value.trim() };
   if (t === "arme"){ data.calibre = $("#gCal").value.trim(); data.autoNo = $("#gAuthNo").value.trim(); data.autoFin = $("#gAuthEnd").value; }
   else data.armeId = $("#gArme").value;
   if (GEAR[t].qty) data.qty = Math.max(0, int($("#gQty").value));
@@ -1734,10 +1746,10 @@ $("#gDelete").addEventListener("click", async () => {
   toast("Matériel supprimé");
 });
 $("#btnExportGear").addEventListener("click", () => {
-  const rows = [["Type","Catégorie","Marque","Modèle","N° de série","Calibre","Arme associée","Quantité","Date d'achat","Acheté chez","Prix d'achat (€)","Valeur actuelle (€)","État","N° d'autorisation","Autorisation valable jusqu'au","Notes"]];
+  const rows = [["Type","Catégorie","Marque","Modèle","N° de série","Calibre","Arme associée","Quantité","Date d'achat","Acheté chez","Rangement","Prix d'achat (€)","Valeur actuelle (€)","État","N° d'autorisation","Autorisation valable jusqu'au","Notes"]];
   const dec = (v) => v ? String(v).replace(".", ",") : "";
   for (const [, g] of Object.entries(state.gear).sort((a, b) => (a[1].type || "").localeCompare(b[1].type || "") || gearLabel(a[1]).localeCompare(gearLabel(b[1]), "fr")))
-    rows.push([GEAR[g.type]?.lbl || g.type, g.sousType, g.marque, g.modele, g.serie, g.calibre, g.armeId && state.gear[g.armeId] ? gearLabel(state.gear[g.armeId]) : "", GEAR[g.type]?.qty ? gearQty(g) : "", g.dateAchat ? fmtDate(g.dateAchat) : "", g.lieuAchat, dec(g.prix), dec(g.valeur), GSTATE[g.etat || "service"], g.autoNo, g.autoFin ? fmtDate(g.autoFin) : "", g.notes]);
+    rows.push([GEAR[g.type]?.lbl || g.type, g.sousType, g.marque, g.modele, g.serie, g.calibre, g.armeId && state.gear[g.armeId] ? gearLabel(state.gear[g.armeId]) : "", GEAR[g.type]?.qty ? gearQty(g) : "", g.dateAchat ? fmtDate(g.dateAchat) : "", g.lieuAchat, g.rangement, dec(g.prix), dec(g.valeur), GSTATE[g.etat || "service"], g.autoNo, g.autoFin ? fmtDate(g.autoFin) : "", g.notes]);
   saveFile(`materiel-tir-${today()}.csv`, toCsv(rows));
 });
 
