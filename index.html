@@ -140,6 +140,9 @@ label.req>span::after{content:" *";color:var(--brass)}
 .hint{font-weight:400;font-size:.8rem}
 .dlg-foot{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .dlg-foot .right{display:flex;gap:8px;margin-left:auto}
+.modes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.modes button{padding:12px 10px;font-family:var(--f-display);font-size:1.1rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface)}
+.modes button[aria-pressed="true"]{background:var(--brass-soft);color:var(--brass-ink);border-color:var(--brass)}
 .seg{display:flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .seg label{flex:1;flex-direction:row;justify-content:center;align-items:center;gap:6px;padding:8px;cursor:pointer;color:var(--fg);font-weight:600;border-right:1px solid var(--line)}
 .seg label:last-child{border-right:none}
@@ -204,12 +207,16 @@ label.check input{width:18px;height:18px;accent-color:var(--brass)}
 </style>
 
 <div class="wrap">
+  <nav class="modes" aria-label="Rubrique">
+    <button type="button" id="modeAmmo" aria-pressed="true">Stock munitions</button>
+    <button type="button" id="modeGear" aria-pressed="false">Matériel</button>
+  </nav>
   <header class="top">
     <div class="title">
       <span class="eyebrow">Tir sportif · inventaire</span>
-      <h1>Stock munitions</h1>
+      <h1 id="pageTitle">Stock munitions</h1>
     </div>
-    <div class="actions">
+    <div class="actions" id="ammoActions">
       <button type="button" id="btnTir">− Séance de tir</button>
       <button type="button" id="btnAchat">+ Achat</button>
       <button type="button" class="primary" id="btnNewItem">Nouvelle référence</button>
@@ -229,7 +236,6 @@ label.check input{width:18px;height:18px;accent-color:var(--brass)}
     <button type="button" role="tab" id="tab-stock" aria-selected="true" data-view="stock">Stock</button>
     <button type="button" role="tab" id="tab-journal" aria-selected="false" data-view="journal">Journal</button>
     <button type="button" role="tab" id="tab-bilan" aria-selected="false" data-view="bilan">Bilan</button>
-    <button type="button" role="tab" id="tab-materiel" aria-selected="false" data-view="materiel">Matériel</button>
   </nav>
 
   <!-- STOCK -->
@@ -758,7 +764,10 @@ function render(){
   if (state.view === "journal") renderJournal();
   if (state.view === "bilan") renderBilan();
   if (state.view === "materiel") renderGear();
-  document.querySelector(".wrap > .strip").hidden = state.view === "materiel";
+  const gear = state.view === "materiel";
+  document.querySelector(".wrap > .strip").hidden = gear; document.querySelector("nav.tabs").hidden = gear; $("#ammoActions").hidden = gear;
+  $("#pageTitle").textContent = gear ? "Matériel de tir" : "Stock munitions";
+  $("#modeAmmo").setAttribute("aria-pressed", String(!gear)); $("#modeGear").setAttribute("aria-pressed", String(gear));
 }
 function renderStrip(){
   const sm = stockMap(), pt = prodTotals(sm); let tot = 0, bx = 0, val = 0; const lowP = new Set();
@@ -981,10 +990,11 @@ function renderBilan(){
 document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => {
   state.view = b.dataset.view;
   document.querySelectorAll("nav.tabs button").forEach(x => x.setAttribute("aria-selected", String(x === b)));
-  for (const v of ["stock","journal","bilan","materiel"]) $("#view-"+v).hidden = v !== state.view;
-  try { localStorage.setItem("stock-munitions-view", state.view); } catch(e){}
-  render();
+  showView();
 }));
+function showView(){ for (const v of ["stock","journal","bilan","materiel"]) $("#view-"+v).hidden = v !== state.view; render(); }
+$("#modeGear").addEventListener("click", () => { state.view = "materiel"; showView(); });
+$("#modeAmmo").addEventListener("click", () => { const b = document.querySelector('nav.tabs button[aria-selected="true"]'); state.view = b ? b.dataset.view : "stock"; showView(); });
 ["#q","#fStatus"].forEach(s => $(s).addEventListener("input", renderStock));
 ["#jType","#jItem","#jYear"].forEach(s => $(s).addEventListener("input", renderJournal));
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
@@ -1753,7 +1763,6 @@ $("#btnExportGear").addEventListener("click", () => {
   saveFile(`materiel-tir-${today()}.csv`, toCsv(rows));
 });
 
-try { const v = localStorage.getItem("stock-munitions-view"); if (v && v !== "stock") document.querySelector(`nav.tabs button[data-view="${v}"]`)?.click(); } catch(e){}
 // ---------- backup / restore ----------
 const blobToData = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 $("#btnBackup").addEventListener("click", async () => {
